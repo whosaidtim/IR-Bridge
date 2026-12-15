@@ -78,10 +78,13 @@ class Signal:
         if self.kind == "decoded":
             return f"SEND {self.proto} {self.addr:X} {self.cmd:X}"
         return "SENDRAW " + ",".join(str(t) for t in self.timings)
+    @staticmethod
+    def _bytes_le(v):
+        return " ".join(f"{(v >> (8*i)) & 0xFF:02X}" for i in range(4))
     def to_ir_block(self, name):
         if self.kind == "decoded":
             return (f"name: {name}\ntype: parsed\nprotocol: {self.proto}\n"
-                    f"address: {self.addr:08X}\ncommand: {self.cmd:08X}\nrepeat: {str(self.repeat).lower()}\n")
+                    f"address: {self._bytes_le(self.addr)}\ncommand: {self._bytes_le(self.cmd)}\n")
         data = " ".join(str(t) for t in self.timings)
         return (f"name: {name}\ntype: raw\nfrequency: 38000\nduty_cycle: 0.33\n"
                 f"data: {data}\n")
@@ -102,9 +105,9 @@ class Project:
         json.dump(data, open(self.path, "w"), indent=1)
     def export_ir(self, remote, out):
         with open(out, "w") as f:
-            f.write("Filetype: IR signals file\nVersion: 1\n#\n")
+            f.write("Filetype: IR signals file\nVersion: 1\n# \n")
             for name, s in self.remotes.get(remote, {}).items():
-                f.write(s.to_ir_block(name) + "\n")
+                f.write(s.to_ir_block(name) + "# \n")
 
 # ---------------- headless (tests / scripts) ----------------
 def run_headless(port):

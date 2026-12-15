@@ -42,8 +42,10 @@ class IrSignal {
   String sendLine() => decoded
       ? 'SEND $proto ${addr.toRadixString(16).toUpperCase()} ${cmd.toRadixString(16).toUpperCase()}'
       : 'SENDRAW freq=$freq duty=${(duty * 100).round()} ${timings.join(',')}';
+  static String _bytesLE(int v) =>
+      [for (var i = 0; i < 4; i++) ((v >> (8 * i)) & 0xFF).toRadixString(16).padLeft(2, '0').toUpperCase()].join(' ');
   String toIrBlock(String name) => decoded
-      ? 'name: $name\ntype: parsed\nprotocol: $proto\naddress: ${addr.toRadixString(16).padLeft(8, '0').toUpperCase()}\ncommand: ${cmd.toRadixString(16).padLeft(8, '0').toUpperCase()}\nrepeat: ${repeat ? 'true' : 'false'}\n'
+      ? 'name: $name\ntype: parsed\nprotocol: $proto\naddress: ${_bytesLE(addr)}\ncommand: ${_bytesLE(cmd)}\n'
       : 'name: $name\ntype: raw\nfrequency: $freq\nduty_cycle: ${duty.toStringAsFixed(2)}\ndata: ${timings.join(' ')}\n';
   Map<String, dynamic> toJson() => {
         'decoded': decoded, 'proto': proto, 'addr': addr, 'cmd': cmd,
@@ -94,9 +96,9 @@ class Project {
     await File(path).writeAsString(const JsonEncoder.withIndent(' ').convert(data));
   }
   Future<void> exportIr(String remote, String out) async {
-    final b = StringBuffer('Filetype: IR signals file\nVersion: 1\n#\n');
+    final b = StringBuffer('Filetype: IR signals file\nVersion: 1\n# \n');
     for (final e in remotes[remote]?.entries ?? <String, IrSignal>{}.entries) {
-      b.write('${e.value.toIrBlock(e.key)}\n');
+      b.write('${e.value.toIrBlock(e.key)}# \n');
     }
     await File(out).writeAsString(b.toString());
   }
