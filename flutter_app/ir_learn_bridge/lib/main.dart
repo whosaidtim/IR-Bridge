@@ -17,6 +17,8 @@ class IrSignal {
   int addr = 0, cmd = 0;
   bool repeat = false;
   List<int> timings = [];
+  int freq = 38000;
+  double duty = 0.33;
   IrSignal.fromLine(String line) {
     final m = RegExp(r'proto=(\S+) addr=0x([0-9A-Fa-f]+) cmd=0x([0-9A-Fa-f]+)').firstMatch(line);
     if (m != null) {
@@ -25,6 +27,10 @@ class IrSignal {
       addr = int.parse(m.group(2)!, radix: 16);
       cmd = int.parse(m.group(3)!, radix: 16);
     } else {
+      final f = RegExp(r'freq=(\d+)').firstMatch(line);
+      if (f != null) freq = int.parse(f.group(1)!);
+      final du = RegExp(r'duty=([\d.]+)').firstMatch(line);
+      if (du != null) duty = double.parse(du.group(1)!);
       final t = RegExp(r'timings=([\d,]+)').firstMatch(line);
       if (t != null) timings = t.group(1)!.split(',').where((e) => e.isNotEmpty).map(int.parse).toList();
     }
@@ -35,13 +41,13 @@ class IrSignal {
       : 'Rohsignal';
   String sendLine() => decoded
       ? 'SEND $proto ${addr.toRadixString(16).toUpperCase()} ${cmd.toRadixString(16).toUpperCase()}'
-      : 'SENDRAW ${timings.join(',')}';
+      : 'SENDRAW freq=$freq duty=${(duty * 100).round()} ${timings.join(',')}';
   String toIrBlock(String name) => decoded
       ? 'name: $name\ntype: parsed\nprotocol: $proto\naddress: ${addr.toRadixString(16).padLeft(8, '0').toUpperCase()}\ncommand: ${cmd.toRadixString(16).padLeft(8, '0').toUpperCase()}\nrepeat: ${repeat ? 'true' : 'false'}\n'
-      : 'name: $name\ntype: raw\nfrequency: 38000\nduty_cycle: 0.33\ndata: ${timings.join(' ')}\n';
+      : 'name: $name\ntype: raw\nfrequency: $freq\nduty_cycle: ${duty.toStringAsFixed(2)}\ndata: ${timings.join(' ')}\n';
   Map<String, dynamic> toJson() => {
         'decoded': decoded, 'proto': proto, 'addr': addr, 'cmd': cmd,
-        'repeat': repeat, 'timings': timings,
+        'repeat': repeat, 'timings': timings, 'freq': freq, 'duty': duty,
       };
   factory IrSignal.fromJson(Map<String, dynamic> j) {
     final s = IrSignal.fromLine('');
@@ -51,6 +57,8 @@ class IrSignal {
     s.cmd = j['cmd'] ?? 0;
     s.repeat = j['repeat'] ?? false;
     s.timings = List<int>.from(j['timings'] ?? []);
+    s.freq = j['freq'] ?? 38000;
+    s.duty = (j['duty'] ?? 0.33).toDouble();
     return s;
   }
   String get addrText => decoded ? addr.toRadixString(16).padLeft(4, '0').toUpperCase() : '—';

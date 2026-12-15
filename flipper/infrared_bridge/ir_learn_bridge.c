@@ -38,7 +38,7 @@ static InfraredWorker* g_ir = NULL;
 static volatile bool tx_sent_flag = false;
 static volatile bool shutting_down = false;
 static void ir_tx_sent(void* ctx) { UNUSED(ctx); tx_sent_flag = true; }
-static const char* last_sig_key = NULL;
+static bool has_last_sig = false;
 static uint32_t last_sig_tick = 0;
 static InfraredProtocol last_proto = InfraredProtocolUnknown;
 static uint32_t last_addr = 0, last_cmd = 0;
@@ -74,10 +74,10 @@ static void __attribute__((unused)) ir_received(void* ctx, InfraredWorkerSignal*
     if (infrared_worker_signal_is_decoded(sig)) {
         const InfraredMessage* mm = infrared_worker_get_decoded_signal(sig);
         uint32_t now = furi_get_tick();
-        if (last_sig_key && mm->protocol == last_proto && mm->address == last_addr &&
+        if (has_last_sig && mm->protocol == last_proto && mm->address == last_addr &&
             mm->command == last_cmd && (now - last_sig_tick) < 1000) return;
         last_proto = mm->protocol; last_addr = mm->address; last_cmd = mm->command; last_sig_tick = now;
-        last_sig_key = "x";
+        has_last_sig = true;
     }
     if (infrared_worker_signal_is_decoded(sig)) {
         const InfraredMessage* m = infrared_worker_get_decoded_signal(sig);
@@ -135,20 +135,23 @@ static void __attribute__((unused)) handle_pc_line(char* line) {
         }
         cdc_send_str("SEND_ERR bad SEND line\r\n");
     } else if (strcmp(verb, "SENDRAW") == 0) {
-        char* p = strchr(line, ' ');
         static uint32_t timings[RAW_MAX];
         size_t n = 0;
-        if (p) {
-            const char* cur = p + 1;
-            while (*cur && n < RAW_MAX) {
-                while (*cur == ' ' || *cur == ',') cur++;
-                if (!*cur) break;
-                timings[n++] = (uint32_t)parse_ulong(cur, &cur);
-            }
+        uint32_t freq = INFRARED_COMMON_CARRIER_FREQUENCY;
+        float duty = (float)INFRARED_COMMON_DUTY_CYCLE;
+        const char* cur = line + strlen(verb);
+        while (*cur && n < RAW_MAX) {
+            while (*cur == ' ' || *cur == ',') cur++;
+            if (!*cur) break;
+            if (strncmp(cur, "freq=", 5) == 0) { freq = (uint32_t)parse_ulong(cur + 5, &cur); continue; }
+            if (strncmp(cur, "duty=", 5) == 0) { duty = (float)parse_ulong(cur + 5, &cur) / 100.0f; continue; }
+            if (*cur == 't' && strncmp(cur, "timings=", 8) == 0) { cur += 8; continue; }
+            /* duty arrives as integer percent (e.g. duty=33), see above */
+            timings[n++] = (uint32_t)parse_ulong(cur, &cur);
         }
         if (n > 1 && g_ir) {
             infrared_worker_rx_stop(g_ir);
-            infrared_worker_set_raw_signal(g_ir, timings, n, INFRARED_COMMON_CARRIER_FREQUENCY, (float)INFRARED_COMMON_DUTY_CYCLE);
+            infrared_worker_set_raw_signal(g_ir, timings, n, freq, duty);
             infrared_worker_tx_set_get_signal_callback(g_ir, infrared_worker_tx_get_signal_steady_callback, NULL);
             infrared_worker_tx_set_signal_sent_callback(g_ir, ir_tx_sent, NULL);
             tx_sent_flag = false;
