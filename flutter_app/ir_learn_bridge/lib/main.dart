@@ -253,19 +253,21 @@ class FlexSignalTable extends StatelessWidget {
   final List<List<String>> rows;
   final int selectedIndex;
   final void Function(int index) onSelect;
+  final bool readonly;
   const FlexSignalTable({
     super.key,
     required this.headers,
     required this.rows,
     required this.selectedIndex,
     required this.onSelect,
+    this.readonly = false,
   });
   static const flexes = [3, 2, 2, 2, 2];
   Widget _row(BuildContext context, int? index, List<String> cells, bool header) {
     final scheme = Theme.of(context).colorScheme;
     final bg = header
         ? scheme.secondaryContainer.withValues(alpha: 0.55)
-        : (index != null && index == selectedIndex ? scheme.secondaryContainer.withValues(alpha: 0.65) : Colors.transparent);
+        : (!readonly && index != null && index == selectedIndex ? scheme.secondaryContainer.withValues(alpha: 0.65) : Colors.transparent);
     final style = header
         ? Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold)
         : Theme.of(context).textTheme.bodyMedium;
@@ -279,15 +281,15 @@ class FlexSignalTable extends StatelessWidget {
             child: header
                 ? Text(cells[i], style: style, overflow: TextOverflow.ellipsis)
                 : Row(children: [
-                    if (i == 0 && index != null)
+                    if (i == 0 && index != null && !readonly)
                       Icon(index == selectedIndex ? Icons.check_box : Icons.check_box_outline_blank, size: 18),
-                    if (i == 0 && index != null) const SizedBox(width: 6),
+                    if (i == 0 && index != null && !readonly) const SizedBox(width: 6),
                     Flexible(child: Text(cells[i], style: style, overflow: TextOverflow.ellipsis)),
                   ]),
           ),
       ]),
     );
-    if (header) return content;
+    if (header || readonly) return content;
     return InkWell(onTap: index == null ? null : () => onSelect(index), child: content);
   }
   @override
@@ -575,9 +577,8 @@ class _HomePageState extends State<HomePage> {
 
   Widget _remotesPage() {
     final remotes = project.remotes.keys.toList()..sort();
-    selectedRemote ??= remotes.isEmpty ? null : remotes.first;
     if (selectedRemote != null && !project.remotes.containsKey(selectedRemote)) {
-      selectedRemote = remotes.isEmpty ? null : remotes.first;
+      selectedRemote = null;
     }
     final sigs = project.remotes[selectedRemote]?.entries.toList() ?? [];
     // admin state via local controllers stored in widget state through closures on fields below
@@ -612,9 +613,10 @@ class _HomePageState extends State<HomePage> {
           Expanded(
             child: Card(
               child: FlexSignalTable(
+                readonly: true,
                 headers: const ['Name', 'Protokoll', 'Adresse', 'Kommando'],
-                selectedIndex: selectedRemoteSignal == null ? -1 : sigs.indexWhere((e) => e.value == selectedRemoteSignal),
-                onSelect: (i) => setState(() => selectedRemoteSignal = sigs[i].value),
+                selectedIndex: -1,
+                onSelect: (_) {},
                 rows: [for (final e in sigs) [e.key, e.value.decoded ? e.value.proto : 'RAW', e.value.addrText, e.value.cmdText]],
               ),
             ),
@@ -628,14 +630,20 @@ class _HomePageState extends State<HomePage> {
             onChanged: () => setState(() {}),
             onSend: () => _sendSignal(selectedRemoteSignal),
             onEdit: () {
-              final s = selectedRemoteSignal;
-              if (s == null) return;
-              if (!learned.contains(s)) learned.add(s);
-              named[s] = sigs.where((e) => e.value == s).map((e) => e.key).firstOrNull ?? s.suggestName();
-              assigned[s] = selectedRemote ?? '';
-              if (selectedRemote != null) remoteCtrl.text = selectedRemote!;
-              nameCtrl.text = named[s]!;
-              setState(() { selected = s; _index = 0; });
+              final r = selectedRemote;
+              if (r == null || !project.remotes.containsKey(r)) return;
+              for (final e in project.remotes[r]!.entries) {
+                if (!learned.contains(e.value)) learned.add(e.value);
+                named[e.value] = e.key;
+                assigned[e.value] = r;
+              }
+              remoteCtrl.text = r;
+              final first = project.remotes[r]!.values.firstOrNull;
+              if (first != null) {
+                selected = first;
+                nameCtrl.text = named[first] ?? first.suggestName();
+              }
+              setState(() => _index = 0);
             },
             onExport: () { if (selectedRemote != null) _export(selectedRemote!); },
           ),
@@ -852,6 +860,10 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
                   widget.onChanged();
                 },
                 icon: const Icon(Icons.copy), label: const Text('Duplizieren'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: r == null ? null : widget.onEdit,
+                icon: const Icon(Icons.edit_note), label: const Text('Bearbeiten'),
               ),
               OutlinedButton.icon(
                 onPressed: r == null ? null : widget.onExport,
