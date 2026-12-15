@@ -1,0 +1,10 @@
+App(
+    appid="ir_learn_bridge",
+    name="IR Bridge",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="ir_learn_bridge_main",
+    stack_size=8 * 1024,
+    fap_version="0.1",
+    fap_category="Infrared",
+    fap_icon="icon.png",
+)
