@@ -421,6 +421,31 @@ class _HomePageState extends State<HomePage> {
     _snack('Gespeichert: $n → $r');
   }
 
+  void _moveSelected(int dir) {
+    final s = selected;
+    if (s == null) return;
+    final idx = learned.indexOf(s);
+    final j = idx + dir;
+    if (idx < 0 || j < 0 || j >= learned.length) return;
+    setState(() {
+      learned.removeAt(idx);
+      learned.insert(j, s);
+      final r = assigned[s];
+      final n = named[s];
+      final map = r != null ? project.remotes[r] : null;
+      if (map != null && n != null && map.containsKey(n)) {
+        final entries = map.entries.toList();
+        final mi = entries.indexWhere((e) => e.key == n);
+        final mj = mi + dir;
+        if (mi >= 0 && mj >= 0 && mj < entries.length) {
+          final tmp = entries[mi]; entries[mi] = entries[mj]; entries[mj] = tmp;
+          project.remotes[r!] = Map.fromEntries(entries);
+          project.save();
+        }
+      }
+    });
+  }
+
   void _sendSignal(IrSignal? s) {
     if (s == null) return;
     if (!serial.connected) { setState(() => statusText = 'Nicht verbunden — Flipper-App gestartet?'); return; }
@@ -481,6 +506,18 @@ class _HomePageState extends State<HomePage> {
             FilledButton.tonalIcon(onPressed: () => _sendSignal(selected), icon: const Icon(Icons.send), label: const Text('Signal senden (Test)')),
             const SizedBox(height: 8),
             FilledButton.tonalIcon(onPressed: () => _export(remoteCtrl.text.trim().isEmpty ? 'TV' : remoteCtrl.text.trim()), icon: const Icon(Icons.download), label: const Text('Als .ir exportieren')),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: FilledButton.tonalIcon(
+                onPressed: selected == null ? null : () => _moveSelected(-1),
+                icon: const Icon(Icons.arrow_upward), label: const Text('Hoch'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: FilledButton.tonalIcon(
+                onPressed: selected == null ? null : () => _moveSelected(1),
+                icon: const Icon(Icons.arrow_downward), label: const Text('Runter'),
+              )),
+            ]),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: selected == null ? null : () => setState(() { learned.remove(selected); selected = null; }),
@@ -803,7 +840,7 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
                   await widget.project.save();
                   widget.onChanged();
                 },
-                icon: const Icon(Icons.edit), label: const Text('Fernbedienung umbenennen'),
+                icon: const Icon(Icons.edit), label: const Text('Umbenennen'),
               ),
               FilledButton.tonalIcon(
                 onPressed: r == null ? null : () async {
@@ -814,7 +851,11 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
                   await widget.project.save();
                   widget.onChanged();
                 },
-                icon: const Icon(Icons.copy), label: const Text('Fernbedienung duplizieren'),
+                icon: const Icon(Icons.copy), label: const Text('Duplizieren'),
+              ),
+              OutlinedButton.icon(
+                onPressed: r == null ? null : widget.onExport,
+                icon: const Icon(Icons.download), label: const Text('Exportieren'),
               ),
               OutlinedButton.icon(
                 onPressed: r == null ? null : () async {
@@ -836,35 +877,10 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
                     widget.onChanged();
                   }
                 },
-                icon: const Icon(Icons.delete_outline), label: const Text('Fernbedienung löschen'),
+                icon: const Icon(Icons.delete_outline), label: const Text('Löschen'),
               ),
             ]),
             const SizedBox(height: 16),
-            Text('Signal bearbeiten (Signal in der Tabelle oben auswählen)', style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 10),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              FilledButton.icon(
-                onPressed: (r == null || sn == null) ? null : () async {
-                  final nn = ctrl.text.trim();
-                  if (nn.isEmpty) return;
-                  widget.project.remotes[r]![nn] = widget.project.remotes[r]!.remove(sn)!;
-                  await widget.project.save();
-                  widget.onChanged();
-                },
-                icon: const Icon(Icons.edit), label: const Text('Signal umbenennen'),
-              ),
-              FilledButton.tonalIcon(onPressed: sn == null ? null : widget.onEdit, icon: const Icon(Icons.open_in_new), label: const Text('Bearbeiten (Lernen-Seite)')),
-              FilledButton.tonalIcon(onPressed: sn == null ? null : widget.onSend, icon: const Icon(Icons.send), label: const Text('Signal senden')),
-              OutlinedButton.icon(
-                onPressed: (r == null || sn == null) ? null : () async {
-                  widget.project.remotes[r]!.remove(sn);
-                  await widget.project.save();
-                  widget.onChanged();
-                },
-                icon: const Icon(Icons.delete_outline), label: const Text('Signal löschen'),
-              ),
-              OutlinedButton.icon(onPressed: r == null ? null : widget.onExport, icon: const Icon(Icons.download), label: const Text('Als .ir exportieren')),
-            ]),
           ],
         ),
       ),
