@@ -2,6 +2,7 @@
 #include <furi_hal.h>
 #include <furi_hal_usb.h>
 #include <furi_hal_usb_cdc.h>
+#include <furi_hal_vibro.h>
 #include <gui/gui.h>
 #include <input/input.h>
 #include <infrared/worker/infrared_worker.h>
@@ -37,6 +38,7 @@ static void append_str(char* dst, size_t cap, const char* src) {
 static InfraredWorker* g_ir = NULL;
 static volatile bool tx_sent_flag = false;
 static volatile bool shutting_down = false;
+static uint32_t vibro_off_tick = 0;
 static void ir_tx_sent(void* ctx) { UNUSED(ctx); tx_sent_flag = true; }
 static bool has_last_sig = false;
 static uint32_t last_sig_tick = 0;
@@ -111,6 +113,8 @@ static void __attribute__((unused)) handle_pc_line(char* line) {
     char verb[32]; verb[0] = 0;
     if (sscanf(line, "%31s", verb) != 1) return;
     if (strcmp(verb, "PING") == 0) {
+        furi_hal_vibro_on(true);
+        vibro_off_tick = furi_get_tick() + 150;
         cdc_send_str("PONG IRLEARN1\r\n");
     } else if (strcmp(verb, "SEND") == 0) {
         char pname[32]; unsigned long addr = 0, cmd = 0;
@@ -252,6 +256,10 @@ int32_t ir_learn_bridge_main(void* p) {
                 }
             }
         }
+        if (vibro_off_tick && (int32_t)(furi_get_tick() - vibro_off_tick) >= 0) {
+            furi_hal_vibro_on(false);
+            vibro_off_tick = 0;
+        }
         furi_delay_ms(10);
         if (quit_requested) break;
     }
@@ -260,6 +268,7 @@ int32_t ir_learn_bridge_main(void* p) {
 #endif
 #if IRBRIDGE_STAGE >= 2
     shutting_down = true;
+    furi_hal_vibro_on(false);
     infrared_worker_rx_stop(ir);
     infrared_worker_free(ir);
     g_ir = NULL;
