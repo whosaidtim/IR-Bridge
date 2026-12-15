@@ -36,6 +36,7 @@ static void append_str(char* dst, size_t cap, const char* src) {
 }
 static InfraredWorker* g_ir = NULL;
 static volatile bool tx_sent_flag = false;
+static volatile bool shutting_down = false;
 static void ir_tx_sent(void* ctx) { UNUSED(ctx); tx_sent_flag = true; }
 static const char* last_sig_key = NULL;
 static uint32_t last_sig_tick = 0;
@@ -99,6 +100,7 @@ static void __attribute__((unused)) ir_received(void* ctx, InfraredWorkerSignal*
     rx_pending = true;
 }
 
+static CdcCallbacks app_cdc_cb;
 static void __attribute__((unused)) cdc_state(void* ctx, CdcState s) { UNUSED(ctx); usb_connected = (s == CdcStateConnected); }
 static void __attribute__((unused)) cdc_rx_cb(void* ctx) { UNUSED(ctx); }
 static void __attribute__((unused)) cdc_tx_cb(void* ctx) { UNUSED(ctx); }
@@ -189,15 +191,15 @@ int32_t ir_learn_bridge_main(void* p) {
     /* Dual CDC (IF0 = PC bridge, IF1 = CLI). Switch only if not already dual. */
     if (furi_hal_usb_get_config() != &usb_cdc_dual) {
         furi_hal_usb_set_config(&usb_cdc_dual, NULL);
-        furi_delay_ms(100);
+        furi_delay_ms(300);
     }
     furi_delay_ms(100);
-    CdcCallbacks cb = {
-        .tx_ep_callback = cdc_tx_cb, .rx_ep_callback = cdc_rx_cb,
-        .state_callback = cdc_state, .ctrl_line_callback = cdc_ctrl,
-        .config_callback = cdc_cfg,
-    };
-    furi_hal_cdc_set_callbacks(CDC_IF, &cb, NULL);
+    app_cdc_cb.tx_ep_callback = cdc_tx_cb;
+    app_cdc_cb.rx_ep_callback = cdc_rx_cb;
+    app_cdc_cb.state_callback = cdc_state;
+    app_cdc_cb.ctrl_line_callback = cdc_ctrl;
+    app_cdc_cb.config_callback = cdc_cfg;
+    furi_hal_cdc_set_callbacks(CDC_IF, &app_cdc_cb, NULL);
 #endif
 #if IRBRIDGE_STAGE >= 2
     InfraredWorker* ir = infrared_worker_alloc();
@@ -251,9 +253,10 @@ int32_t ir_learn_bridge_main(void* p) {
         if (quit_requested) break;
     }
 #if IRBRIDGE_STAGE >= 3
-    { CdcCallbacks none = {0}; furi_hal_cdc_set_callbacks(CDC_IF, &none, NULL); }
+    furi_hal_cdc_set_callbacks(CDC_IF, NULL, NULL);
 #endif
 #if IRBRIDGE_STAGE >= 2
+    shutting_down = true;
     infrared_worker_rx_stop(ir);
     infrared_worker_free(ir);
     g_ir = NULL;
