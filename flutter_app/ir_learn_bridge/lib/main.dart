@@ -194,7 +194,11 @@ ThemeData buildTheme(Brightness b) {
       filled: true,
     ),
     dialogTheme: DialogThemeData(shape: rr(16)),
-    snackBarTheme: SnackBarThemeData(shape: rr(9), behavior: SnackBarBehavior.floating),
+    snackBarTheme: SnackBarThemeData(
+      shape: rr(9),
+      behavior: SnackBarBehavior.floating,
+      contentTextStyle: const TextStyle(fontSize: 13),
+    ),
     navigationRailTheme: NavigationRailThemeData(
       indicatorShape: rr(9),
       selectedIconTheme: IconThemeData(color: scheme.onPrimaryContainer),
@@ -395,6 +399,16 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(msg, maxLines: 2, overflow: TextOverflow.ellipsis),
+        duration: const Duration(milliseconds: 1400),
+        width: 340,
+      ));
+  }
+
   void _saveSelected() {
     final s = selected;
     if (s == null) return;
@@ -404,7 +418,7 @@ class _HomePageState extends State<HomePage> {
     named[s] = n; assigned[s] = r;
     project.save();
     setState(() => statusText = 'Gespeichert: „$n“ → $r');
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gespeichert: $n → $r')));
+    _snack('Gespeichert: $n → $r');
   }
 
   void _sendSignal(IrSignal? s) {
@@ -416,7 +430,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _export(String remote) async {
     if (!(project.remotes[remote]?.isNotEmpty ?? false)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Noch keine Signale in dieser Fernbedienung.')));
+      _snack('Noch keine Signale in dieser Fernbedienung.');
       return;
     }
     final loc = await getSaveLocation(suggestedName: '$remote.ir', acceptedTypeGroups: const [
