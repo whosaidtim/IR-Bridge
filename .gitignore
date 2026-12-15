@@ -1,4 +1,3 @@
-/README.md
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
@@ -16,5 +15,4 @@ __pycache__/
 *.log
 .DS_Store
 
-README.md
 TV.ir
