@@ -589,23 +589,22 @@ class _HomePageState extends State<HomePage> {
         children: [
           Text('Fernbedienungen', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 150,
-            child: Card(
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
               child: remotes.isEmpty
-                  ? const Center(child: Text('Noch keine Fernbedienung gespeichert.'))
-                  : ListView.builder(
-                      itemCount: remotes.length,
-                      itemBuilder: (context, i) {
-                        final r = remotes[i];
-                        return ListTile(
-                          leading: const Icon(Icons.settings_remote),
-                          title: Text(r),
-                          subtitle: Text('${project.remotes[r]!.length} Signale'),
-                          selected: r == selectedRemote,
-                          onTap: () => setState(() { selectedRemote = r; selectedRemoteSignal = null; }),
-                        );
-                      },
+                  ? const Text('Noch keine Fernbedienung gespeichert.')
+                  : Wrap(
+                      spacing: 10, runSpacing: 10,
+                      children: [
+                        for (final r in remotes)
+                          ChoiceChip(
+                            avatar: const Icon(Icons.settings_remote, size: 18),
+                            label: Text('$r · ${project.remotes[r]!.length} Signale'),
+                            selected: r == selectedRemote,
+                            onSelected: (_) => setState(() { selectedRemote = r; selectedRemoteSignal = null; }),
+                          ),
+                      ],
                     ),
             ),
           ),
@@ -809,6 +808,27 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
         filled: true,
       );
 
+  Future<String?> _promptName(String title, String initial) async {
+    final c = TextEditingController(text: initial);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: rr(16),
+        title: Text(title),
+        content: TextField(controller: c, autofocus: true,
+            decoration: InputDecoration(
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
+              filled: true,
+            )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    return ok == true ? c.text.trim() : null;
+  }
+
   Future<void> _confirm(String title, String msg) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -837,13 +857,15 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
           children: [
             Text('Fernbedienung verwalten', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
-            TextField(controller: ctrl, decoration: deco('Neuer Name (Umbenennen / Duplizieren / Signal)')),
-            const SizedBox(height: 12),
             Wrap(spacing: 10, runSpacing: 10, children: [
               FilledButton.icon(
+                onPressed: r == null ? null : widget.onEdit,
+                icon: const Icon(Icons.edit_note), label: const Text('Bearbeiten'),
+              ),
+              FilledButton.tonalIcon(
                 onPressed: r == null ? null : () async {
-                  final nn = ctrl.text.trim();
-                  if (nn.isEmpty || widget.project.remotes.containsKey(nn)) return;
+                  final nn = await _promptName('Fernbedienung umbenennen', r);
+                  if (nn == null || nn.isEmpty || nn == r || widget.project.remotes.containsKey(nn)) return;
                   widget.project.remotes[nn] = widget.project.remotes.remove(r)!;
                   await widget.project.save();
                   widget.onChanged();
@@ -852,18 +874,15 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
               ),
               FilledButton.tonalIcon(
                 onPressed: r == null ? null : () async {
-                  var nn = ctrl.text.trim().isEmpty ? '$r (Kopie)' : ctrl.text.trim();
-                  final base = nn; var i = 2;
+                  final nn0 = await _promptName('Fernbedienung duplizieren', '$r (Kopie)');
+                  if (nn0 == null || nn0.isEmpty) return;
+                  var nn = nn0; final base = nn; var i = 2;
                   while (widget.project.remotes.containsKey(nn)) { nn = '$base $i'; i++; }
                   widget.project.remotes[nn] = Map.of(widget.project.remotes[r]!);
                   await widget.project.save();
                   widget.onChanged();
                 },
                 icon: const Icon(Icons.copy), label: const Text('Duplizieren'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: r == null ? null : widget.onEdit,
-                icon: const Icon(Icons.edit_note), label: const Text('Bearbeiten'),
               ),
               OutlinedButton.icon(
                 onPressed: r == null ? null : widget.onExport,
