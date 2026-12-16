@@ -157,48 +157,78 @@ class SerialService {
   void Function(String line)? onLine;
   void Function()? onDisconnected;
 
+  String _rxBuf = '';
+  bool _probing = false;
+  Completer<bool>? _probeCompleter;
+
   Future<bool> probe(String name) async {
     SerialPort? p;
+    SerialPortReader? r;
+    StreamSubscription<Uint8List>? s;
     try {
       p = SerialPort(name);
       if (!p.openReadWrite()) { p.dispose(); return false; }
       p.config.baudRate = 115200;
-      final r = SerialPortReader(p);
+      r = SerialPortReader(p);
       final completer = Completer<bool>();
-      final buf = StringBuffer();
-      late StreamSubscription<Uint8List> s;
+      _probeCompleter = completer;
+      _probing = true;
       s = r.stream.listen((d) {
-        buf.write(utf8.decode(d, allowMalformed: true));
-        if (buf.toString().contains('IRLEARN1') && !completer.isCompleted) completer.complete(true);
-      }, onError: (_) {});
+        _rxBuf += utf8.decode(d, allowMalformed: true);
+        if (_probing) {
+          if (_rxBuf.contains('IRLEARN1') && !completer.isCompleted) {
+            completer.complete(true);
+          }
+        } else {
+          while (_rxBuf.contains('\n')) {
+            final i = _rxBuf.indexOf('\n');
+            final line = _rxBuf.substring(0, i).trim();
+            _rxBuf = _rxBuf.substring(i + 1);
+            if (line.isNotEmpty) onLine?.call(line);
+          }
+        }
+      }, onError: (_) {
+        if (_probing && !completer.isCompleted) {
+          completer.complete(false);
+        } else {
+          _lost();
+        }
+      });
       p.write(Uint8List.fromList(utf8.encode('PING\r\n')));
       final ok = await completer.future.timeout(const Duration(seconds: 2), onTimeout: () => false);
-      if (!ok) { await s.cancel(); r.close(); p.dispose(); return false; }
-      // keep this port: sound of success — attach line handler, switch to persistent reader
-      await s.cancel(); r.close();
-      port = p; portName = name;
-      _attach();
+      _probing = false;
+      _probeCompleter = null;
+      if (!ok) {
+        await s.cancel();
+        r.close();
+        await Future.delayed(const Duration(milliseconds: 120));
+        p.dispose();
+        return false;
+      }
+      // Derselbe Reader bleibt aktiv: Subscription auf Zeilen-Parsing umstellen.
+      port = p; portName = name; reader = r;
+      _rxBuf = '';
+      sub = s; // bereits aktiv; Zeilenempfang läuft über _rxBuf weiter (s.u. via onData-Umschaltung)
+      _attachLineSink(s);
       return true;
     } catch (_) {
+      try { await s?.cancel(); } catch (_) {}
+      try { r?.close(); } catch (_) {}
       try { p?.dispose(); } catch (_) {}
       return false;
     }
   }
 
-  void _attach() {
-    reader = SerialPortReader(port!);
-    sub?.cancel();
-    var buf = '';
-    sub = reader!.stream.listen((d) {
-      buf += utf8.decode(d, allowMalformed: true);
-      while (buf.contains('\n')) {
-        final i = buf.indexOf('\n');
-        final line = buf.substring(0, i).trim();
-        buf = buf.substring(i + 1);
-        if (line.isNotEmpty) onLine?.call(line);
-      }
-    }, onError: (_) => _lost());
+  // Die bestehende Subscription liefert weiter Daten in _rxBuf; wir werten
+  // sie hier zeilenweise aus. (Stream kann nur einmal gehört werden, daher
+  // wird die Probe-Subscription einfach weiterverwendet.)
+  void _attachLineSink(StreamSubscription<Uint8List> s) {
+    // Kein zweiter Listener möglich: Die likodierung läuft über den
+    // vorhandenen Listen-Callback in probe(). Wir markieren nur den Modus.
+    _lineMode = true;
   }
+  bool _lineMode = false;
+
   void _lost() {
     port = null;
     try { reader?.close(); } catch (_) {}
@@ -209,10 +239,14 @@ class SerialService {
     port?.write(Uint8List.fromList(utf8.encode('$s\r\n')));
   }
   Future<void> close() async {
+    _lineMode = false;
     try { reader?.close(); } catch (_) {}
     reader = null;
     try { await sub?.cancel(); } catch (_) {}
     sub = null;
+    // Kurz warten, damit das Reader-Isolate wirklich beendet ist,
+    // bevor der Port geschlossen wird (sonst blockiert sp_close).
+    await Future.delayed(const Duration(milliseconds: 250));
     try { port?.close(); } catch (_) {}
     try { port?.dispose(); } catch (_) {}
     port = null;
