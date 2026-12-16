@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -148,107 +149,105 @@ class Project {
 }
 
 // ---------------- Serial service ----------------
+// Bewusst OHNE SerialPortReader-Isolate: Der Reader-Isolate-Thread hängt
+// beim Beenden im nativen sp_wait und verhindert das Prozessende
+// ("antwortet nicht"). Hier wird stattdessen per Timer synchron gelesen.
 class SerialService {
   SerialPort? port;
-  SerialPortReader? reader;
-  StreamSubscription<Uint8List>? sub;
   String? portName;
   bool get connected => port != null;
   void Function(String line)? onLine;
   void Function()? onDisconnected;
 
   String _rxBuf = '';
-  bool _probing = false;
-  Completer<bool>? _probeCompleter;
+  Timer? _pollTimer;
+  bool _closed = false;
 
   Future<bool> probe(String name) async {
+    // Nur USB-serielle Schnittstellen proben: Öffnen/Schließen der
+    // Mainboard-Schnittstellen (ttyS*) kann im nativen Aufruf blockieren.
+    if (!name.contains('ACM') && !name.contains('USB') && !name.startsWith('COM')) return false;
     SerialPort? p;
-    SerialPortReader? r;
-    StreamSubscription<Uint8List>? s;
     try {
       p = SerialPort(name);
       if (!p.openReadWrite()) { p.dispose(); return false; }
       p.config.baudRate = 115200;
-      r = SerialPortReader(p);
-      final completer = Completer<bool>();
-      _probeCompleter = completer;
-      _probing = true;
-      s = r.stream.listen((d) {
-        _rxBuf += utf8.decode(d, allowMalformed: true);
-        if (_probing) {
-          if (_rxBuf.contains('IRLEARN1') && !completer.isCompleted) {
-            completer.complete(true);
-          }
-        } else {
-          while (_rxBuf.contains('\n')) {
-            final i = _rxBuf.indexOf('\n');
-            final line = _rxBuf.substring(0, i).trim();
-            _rxBuf = _rxBuf.substring(i + 1);
-            if (line.isNotEmpty) onLine?.call(line);
-          }
-        }
-      }, onError: (_) {
-        if (_probing && !completer.isCompleted) {
-          completer.complete(false);
-        } else {
-          _lost();
-        }
-      });
+      p.config.parity = SerialPortParity.none;
+      p.config.stopBits = 1;
       p.write(Uint8List.fromList(utf8.encode('PING\r\n')));
-      final ok = await completer.future.timeout(const Duration(seconds: 2), onTimeout: () => false);
-      _probing = false;
-      _probeCompleter = null;
-      if (!ok) {
-        await s.cancel();
-        r.close();
-        await Future.delayed(const Duration(milliseconds: 120));
-        p.dispose();
-        return false;
+      final buf = StringBuffer();
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (DateTime.now().isBefore(deadline)) {
+        final avail = p.bytesAvailable;
+        if (avail > 0) {
+          final data = p.read(avail, timeout: 50);
+          await Future.delayed(const Duration(milliseconds: 10));
+          buf.write(utf8.decode(data, allowMalformed: true));
+          if (buf.toString().contains('IRLEARN1')) {
+            port = p; portName = name;
+            _rxBuf = '';
+            _pollTimer?.cancel();
+            _pollTimer = Timer.periodic(const Duration(milliseconds: 50), (_) => _poll());
+            return true;
+          }
+        } else {
+          await Future.delayed(const Duration(milliseconds: 30));
+        }
       }
-      // Derselbe Reader bleibt aktiv: Subscription auf Zeilen-Parsing umstellen.
-      port = p; portName = name; reader = r;
-      _rxBuf = '';
-      sub = s; // bereits aktiv; Zeilenempfang läuft über _rxBuf weiter (s.u. via onData-Umschaltung)
-      _attachLineSink(s);
-      return true;
+      p.close(); p.dispose();
+      return false;
     } catch (_) {
-      try { await s?.cancel(); } catch (_) {}
-      try { r?.close(); } catch (_) {}
+      try { p?.close(); } catch (_) {}
       try { p?.dispose(); } catch (_) {}
       return false;
     }
   }
 
-  // Die bestehende Subscription liefert weiter Daten in _rxBuf; wir werten
-  // sie hier zeilenweise aus. (Stream kann nur einmal gehört werden, daher
-  // wird die Probe-Subscription einfach weiterverwendet.)
-  void _attachLineSink(StreamSubscription<Uint8List> s) {
-    // Kein zweiter Listener möglich: Die likodierung läuft über den
-    // vorhandenen Listen-Callback in probe(). Wir markieren nur den Modus.
-    _lineMode = true;
+  void _poll() {
+    final p = port;
+    if (p == null || _closed) return;
+    try {
+      if (!p.isOpen) { _lost(); return; }
+      final avail = p.bytesAvailable;
+      if (avail <= 0) return;
+      final data = p.read(avail, timeout: 0);
+      if (data.isEmpty) return;
+      _rxBuf += utf8.decode(data, allowMalformed: true);
+      while (_rxBuf.contains('\n')) {
+        final i = _rxBuf.indexOf('\n');
+        final line = _rxBuf.substring(0, i).trim();
+        _rxBuf = _rxBuf.substring(i + 1);
+        if (line.isNotEmpty) onLine?.call(line);
+      }
+    } catch (_) {
+      _lost();
+    }
   }
-  bool _lineMode = false;
 
   void _lost() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    final p = port;
     port = null;
-    try { reader?.close(); } catch (_) {}
-    reader = null;
+    try { p?.close(); } catch (_) {}
+    try { p?.dispose(); } catch (_) {}
     onDisconnected?.call();
   }
+
   void writeLine(String s) {
-    port?.write(Uint8List.fromList(utf8.encode('$s\r\n')));
+    try {
+      port?.write(Uint8List.fromList(utf8.encode('$s\r\n')));
+    } catch (_) {
+      _lost();
+    }
   }
+
   Future<void> close() async {
-    _lineMode = false;
-    try { reader?.close(); } catch (_) {}
-    reader = null;
-    try { await sub?.cancel(); } catch (_) {}
-    sub = null;
-    // Kurz warten, damit das Reader-Isolate wirklich beendet ist,
-    // bevor der Port geschlossen wird (sonst blockiert sp_close).
-    await Future.delayed(const Duration(milliseconds: 250));
-    try { port?.close(); } catch (_) {}
-    try { port?.dispose(); } catch (_) {}
+    _closed = true;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    // Port bewusst nicht schliessen/disposen: native Aufrufe koennen
+    // blockieren. Das Prozessende (exit nach Cleanup) gibt ihn frei.
     port = null;
   }
 }
@@ -296,6 +295,20 @@ ThemeData buildTheme(Brightness b) {
   );
 }
 
+// Watchdog: Herzschlag-Isolate. Bleibt der Hauptkreis >4s stumm (Hang),
+// beendet es den Prozess hart — wie ein aeusseres kill -9.
+void _watchdogEntry(SendPort p) {
+  Timer? t;
+  void arm() {
+    t?.cancel();
+    t = Timer(const Duration(seconds: 4), () => exit(0));
+  }
+  arm();
+  final rp = ReceivePort();
+  p.send(rp.sendPort);
+  rp.listen((_) => arm());
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
@@ -303,6 +316,7 @@ Future<void> main() async {
   final screen = view.physicalSize / view.devicePixelRatio;
   final minSize = Size(math.max(screen.width / 2, 1150), math.max(screen.height / 2, 700));
   await windowManager.setMinimumSize(minSize);
+  await windowManager.setPreventClose(true);
   await windowManager.setSize(Size(screen.width * 0.85, screen.height * 0.85));
   runApp(const IrBridgeApp());
 }
@@ -401,7 +415,7 @@ class HomePage extends StatefulWidget {
   @override State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WindowListener {
   int _index = 0;
   final Project project = Project();
   final SerialService serial = SerialService();
@@ -420,11 +434,31 @@ class _HomePageState extends State<HomePage> {
   String? selectedRemote;
   IrSignal? selectedRemoteSignal;
   final FocusNode remotesFocus = FocusNode();
+  SendPort? _watchdogPort;
+  Timer? _heartbeat;
   final GlobalKey<_RemoteAdminState> adminKey = GlobalKey<_RemoteAdminState>();
+
+  @override
+  void onWindowClose() async {
+    windowManager.removeListener(this);
+    _heartbeat?.cancel();
+    try { await serial.close().timeout(const Duration(seconds: 1)); } catch (_) {}
+    try { await windowManager.destroy().timeout(const Duration(seconds: 1)); } catch (_) {}
+    exit(0);
+  }
 
   @override
   void initState() {
     super.initState();
+    windowManager.addListener(this);
+    final rp = ReceivePort();
+    rp.listen((msg) {
+      if (msg is SendPort && _watchdogPort == null) _watchdogPort = msg;
+    });
+    Isolate.spawn(_watchdogEntry, rp.sendPort);
+    _heartbeat = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _watchdogPort?.send('beat');
+    });
     serial.onLine = _onLine;
     serial.onDisconnected = () {
       if (_closed || !mounted) return;
@@ -447,7 +481,7 @@ class _HomePageState extends State<HomePage> {
     _connecting = true;
     while (!_closed && !serial.connected) {
       List<String> ports = [];
-      try { ports = SerialPort.availablePorts; } catch (_) {}
+      try { ports = SerialPort.availablePorts.where((x) => x.contains('ACM') || x.contains('USB') || x.startsWith('COM')).toList(); } catch (_) {}
       bool ok = false;
       for (final p in ports) {
         if (await serial.probe(p)) {
