@@ -30,6 +30,8 @@ Upload per RPC (FlipperZero-Protobuf-Bibliothek, `rpc_write`) auf die **CLI-Schn
 
 ## Hinweise
 
+- Commit-Nachrichten: einfach und menschlich schreiben (Deutsch, gern mit Umlauten), keine aufgeblasenen KI-Formulierungen.
+
 - Linux: Benutzer muss in Gruppe `dialout` sein (bzw. `sg dialout` ohne Re-Login).
 - Momentum-API ist 87.1 — immer gegen das Momentum-SDK bauen, nicht gegen offizielles 88.x.
 - Der Flipper zeigt beim Start „USB: PC-Link aktiv“; die App wird am Gerät über `Apps → Infrared → IR Bridge` gestartet und mit Back beendet.
