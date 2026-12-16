@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_libserialport/flutter_libserialport.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/legacy.dart';
@@ -336,6 +337,8 @@ class _HomePageState extends State<HomePage> {
   IrSignal? selected;
   String? selectedRemote;
   IrSignal? selectedRemoteSignal;
+  final FocusNode remotesFocus = FocusNode();
+  final GlobalKey<_RemoteAdminState> adminKey = GlobalKey<_RemoteAdminState>();
 
   @override
   void initState() {
@@ -413,46 +416,15 @@ class _HomePageState extends State<HomePage> {
       ));
   }
 
-  Future<void> _newRemote() async {
-    var suggested = 'Fernbedienung';
-    var i = 2;
-    while (project.remotes.containsKey(suggested)) { suggested = 'Fernbedienung $i'; i++; }
-    final c = TextEditingController(text: suggested);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: rr(16),
-        title: const Text('Neue Fernbedienung'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Die aktuelle Liste wird geleert (gespeicherte Signale bleiben erhalten). Name für die neue Fernbedienung:'),
-            const SizedBox(height: 12),
-            TextField(controller: c, autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Name',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
-                  filled: true,
-                )),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Erstellen')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final name = c.text.trim().isEmpty ? suggested : c.text.trim();
+  void _newRemote() {
     setState(() {
-      remoteCtrl.text = name;
       learned.clear();
       named.clear();
       assigned.clear();
       selected = null;
       nameCtrl.clear();
-      statusText = 'Neue Fernbedienung „$name“ — jetzt Tasten lernen.';
+      remoteCtrl.clear();
+      statusText = 'Neue Fernbedienung — Name beim „Signal übernehmen“ eintragen.';
       statusOk = false;
     });
   }
@@ -633,7 +605,16 @@ class _HomePageState extends State<HomePage> {
     }
     final sigs = project.remotes[selectedRemote]?.entries.toList() ?? [];
     // admin state via local controllers stored in widget state through closures on fields below
-    return Padding(
+    return Focus(
+      focusNode: remotesFocus,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.delete) {
+          adminKey.currentState?.deleteCurrent();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -674,6 +655,7 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: 12),
           _RemoteAdmin(
+            key: adminKey,
             project: project,
             currentRemote: selectedRemote,
             currentSignal: selectedRemoteSignal,
@@ -699,6 +681,7 @@ class _HomePageState extends State<HomePage> {
             onExport: () { if (selectedRemote != null) _export(selectedRemote!); },
           ),
         ],
+      ),
       ),
     );
   }
@@ -794,6 +777,11 @@ class _HomePageState extends State<HomePage> {
             selectedIndex: _index,
             onDestinationSelected: (i) {
               setState(() => _index = i);
+              if (i == 1) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) remotesFocus.requestFocus();
+                });
+              }
               if (i == 1) setState(() {});
             },
             leading: Padding(
@@ -844,6 +832,7 @@ class _RemoteAdmin extends StatefulWidget {
   final VoidCallback onEdit;
   final VoidCallback onExport;
   const _RemoteAdmin({
+    super.key,
     required this.project, required this.currentRemote, required this.currentSignal,
     required this.currentSignalName, required this.onChanged, required this.onSend,
     required this.onEdit, required this.onExport,
@@ -879,6 +868,40 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
       ),
     );
     return ok == true ? c.text.trim() : null;
+  }
+
+  Future<void> deleteCurrent() async {
+    final r = widget.currentRemote;
+    if (r == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Focus(
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.enter ||
+               event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+            Navigator.pop(c, true);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: AlertDialog(
+          shape: rr(16),
+          title: const Text('Wirklich löschen?'),
+          content: Text('Fernbedienung \u201e$r\u201c mit allen Signalen löschen?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Löschen')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      widget.project.remotes.remove(r);
+      await widget.project.save();
+      widget.onChanged();
+    }
   }
 
   Future<void> _confirm(String title, String msg) async {
@@ -947,25 +970,7 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
               ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(64, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                onPressed: r == null ? null : () async {
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (c) => AlertDialog(
-                      shape: rr(16),
-                      title: const Text('Wirklich löschen?'),
-                      content: Text('Fernbedienung „$r“ mit allen Signalen löschen?'),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Löschen')),
-                      ],
-                    ),
-                  );
-                  if (ok == true) {
-                    widget.project.remotes.remove(r);
-                    await widget.project.save();
-                    widget.onChanged();
-                  }
-                },
+                onPressed: r == null ? null : deleteCurrent,
                 icon: const Icon(Icons.delete_outline), label: const Text('Löschen'),
               ),
             ]),
