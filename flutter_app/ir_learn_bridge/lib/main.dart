@@ -413,6 +413,50 @@ class _HomePageState extends State<HomePage> {
       ));
   }
 
+  Future<void> _newRemote() async {
+    var suggested = 'Fernbedienung';
+    var i = 2;
+    while (project.remotes.containsKey(suggested)) { suggested = 'Fernbedienung $i'; i++; }
+    final c = TextEditingController(text: suggested);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: rr(16),
+        title: const Text('Neue Fernbedienung'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Die aktuelle Liste wird geleert (gespeicherte Signale bleiben erhalten). Name für die neue Fernbedienung:'),
+            const SizedBox(height: 12),
+            TextField(controller: c, autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Name',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
+                  filled: true,
+                )),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Erstellen')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final name = c.text.trim().isEmpty ? suggested : c.text.trim();
+    setState(() {
+      remoteCtrl.text = name;
+      learned.clear();
+      named.clear();
+      assigned.clear();
+      selected = null;
+      nameCtrl.clear();
+      statusText = 'Neue Fernbedienung „$name“ — jetzt Tasten lernen.';
+      statusOk = false;
+    });
+  }
+
   void _saveSelected() {
     final s = selected;
     if (s == null) return;
@@ -526,6 +570,11 @@ class _HomePageState extends State<HomePage> {
             OutlinedButton.icon(
               onPressed: selected == null ? null : () => setState(() { learned.remove(selected); selected = null; }),
               icon: const Icon(Icons.delete_outline), label: const Text('Auswahl löschen'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: _newRemote,
+              icon: const Icon(Icons.add), label: const Text('Neue Fernbedienung'),
             ),
           ],
         ),
