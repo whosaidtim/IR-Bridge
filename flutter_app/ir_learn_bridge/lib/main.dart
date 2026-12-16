@@ -96,6 +96,48 @@ class Project {
     };
     await File(path).writeAsString(const JsonEncoder.withIndent(' ').convert(data));
   }
+  static Map<String, IrSignal> parseIrFile(String content) {
+    int leBytes(String t) {
+      var v = 0;
+      final parts = t.trim().split(RegExp(r'\s+'));
+      for (var i = 0; i < parts.length; i++) {
+        v |= (int.tryParse(parts[i], radix: 16) ?? 0) << (8 * i);
+      }
+      return v;
+    }
+    final result = <String, IrSignal>{};
+    Map<String, String> block = {};
+    void flush() {
+      if (!block.containsKey('name')) return;
+      final sig = IrSignal.fromLine('');
+      final name = block['name']!;
+      if ((block['type'] ?? 'parsed') == 'raw') {
+        sig.decoded = false;
+        sig.freq = int.tryParse(block['frequency'] ?? '') ?? 38000;
+        sig.duty = double.tryParse(block['duty_cycle'] ?? '') ?? 0.33;
+        sig.timings = (block['data'] ?? '').split(RegExp(r'\s+')).where((e) => e.isNotEmpty).map(int.tryParse).whereType<int>().toList();
+      } else {
+        sig.decoded = true;
+        sig.proto = block['protocol'] ?? '';
+        sig.addr = leBytes(block['address'] ?? '0');
+        sig.cmd = leBytes(block['command'] ?? '0');
+      }
+      result[name] = sig;
+      block = {};
+    }
+    for (final line in content.split('\n')) {
+      final t = line.trim();
+      if (t.isEmpty || t.startsWith('#')) continue;
+      final idx = t.indexOf(':');
+      if (idx < 0) continue;
+      final k = t.substring(0, idx), v = t.substring(idx + 1).trim();
+      if (k == 'name' && block.isNotEmpty) flush();
+      block[k] = v;
+    }
+    flush();
+    return result;
+  }
+
   Future<void> exportIr(String remote, String out) async {
     final b = StringBuffer('Filetype: IR signals file\nVersion: 1\n# \n');
     for (final e in remotes[remote]?.entries ?? <String, IrSignal>{}.entries) {
@@ -473,6 +515,26 @@ class _HomePageState extends State<HomePage> {
     setState(() => statusText = 'Sende über Flipper: ${s.sendLine()}');
   }
 
+  Future<void> _importIr() async {
+    final file = await openFile(acceptedTypeGroups: const [
+      XTypeGroup(label: 'Flipper IR', extensions: ['ir'])
+    ]);
+    if (file == null) return;
+    final parsed = Project.parseIrFile(await file.readAsString());
+    if (parsed.isEmpty) {
+      _snack('Keine gültigen Signale in der Datei gefunden.');
+      return;
+    }
+    var base = file.name.replaceAll(RegExp(r'\.ir$', caseSensitive: false), '');
+    if (base.isEmpty) base = 'Importiert';
+    var rname = base; var i = 2;
+    while (project.remotes.containsKey(rname)) { rname = '$base (importiert $i)'; i++; }
+    project.remotes[rname] = parsed;
+    await project.save();
+    setState(() { selectedRemote = rname; statusText = 'Importiert: ${parsed.length} Signale → $rname'; statusOk = true; });
+    _snack('Importiert: ${parsed.length} Signale → $rname');
+  }
+
   Future<void> _export(String remote) async {
     if (!(project.remotes[remote]?.isNotEmpty ?? false)) {
       _snack('Noch keine Signale in dieser Fernbedienung.');
@@ -568,7 +630,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Signale lernen', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+            Text('Signale', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
             Text('Taste auf der Fernbedienung drücken — das Signal erscheint sofort in der Tabelle.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -635,7 +697,7 @@ class _HomePageState extends State<HomePage> {
                             avatar: const Icon(Icons.settings_remote, size: 18),
                             label: Text('$r · ${project.remotes[r]!.length} Signale'),
                             selected: r == selectedRemote,
-                            onSelected: (_) => setState(() { selectedRemote = r; selectedRemoteSignal = null; }),
+                            onSelected: (v) => setState(() { selectedRemote = v ? r : null; selectedRemoteSignal = null; }),
                           ),
                       ],
                     ),
@@ -679,6 +741,7 @@ class _HomePageState extends State<HomePage> {
               setState(() => _index = 0);
             },
             onExport: () { if (selectedRemote != null) _export(selectedRemote!); },
+            onImport: _importIr,
           ),
         ],
       ),
@@ -747,7 +810,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _helpPage() {
     const text = '1.  Flipper per USB anschließen, am Gerät „IR Bridge“ starten (USB: verbunden).\n\n'
-        '2.  Auf „Signale lernen“ eine Taste der Fernbedienung drücken — sie erscheint in der Tabelle.\n\n'
+        '2.  Auf „Signale“ eine Taste der Fernbedienung drücken — sie erscheint in der Tabelle.\n\n'
         '3.  Name eintragen (z. B. Power, Vol+, HDMI 1), Fernbedienung wählen oder neu eintippen (z. B. TV).\n\n'
         '4.  „Signal übernehmen“ klicken. Für weitere Tasten wiederholen.\n\n'
         '5.  Test: Signal auswählen → „Signal senden (Test)“ — der Flipper sendet die Taste per IR.\n\n'
@@ -803,7 +866,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             destinations: const [
-              NavigationRailDestination(icon: Icon(Icons.sensors_outlined), selectedIcon: Icon(Icons.sensors), label: Text('Signale lernen')),
+              NavigationRailDestination(icon: Icon(Icons.sensors_outlined), selectedIcon: Icon(Icons.sensors), label: Text('Signale')),
               NavigationRailDestination(icon: Icon(Icons.settings_remote), selectedIcon: Icon(Icons.settings_remote), label: Text('Fernbedienungen')),
               NavigationRailDestination(icon: Icon(Icons.usb_outlined), selectedIcon: Icon(Icons.usb), label: Text('Gerät & Verbindung')),
               NavigationRailDestination(icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('Hilfe')),
@@ -831,11 +894,12 @@ class _RemoteAdmin extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onEdit;
   final VoidCallback onExport;
+  final VoidCallback? onImport;
   const _RemoteAdmin({
     super.key,
     required this.project, required this.currentRemote, required this.currentSignal,
     required this.currentSignalName, required this.onChanged, required this.onSend,
-    required this.onEdit, required this.onExport,
+    required this.onEdit, required this.onExport, this.onImport,
   });
   @override State<_RemoteAdmin> createState() => _RemoteAdminState();
 }
@@ -967,6 +1031,11 @@ class _RemoteAdminState extends State<_RemoteAdmin> {
                 style: OutlinedButton.styleFrom(minimumSize: const Size(64, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
                 onPressed: r == null ? null : widget.onExport,
                 icon: const Icon(Icons.download), label: const Text('Exportieren'),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(64, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                onPressed: widget.onImport,
+                icon: const Icon(Icons.upload), label: const Text('Importieren'),
               ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(64, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
