@@ -173,9 +173,9 @@ class SerialService {
       }, onError: (_) {});
       p.write(Uint8List.fromList(utf8.encode('PING\r\n')));
       final ok = await completer.future.timeout(const Duration(seconds: 2), onTimeout: () => false);
-      if (!ok) { await s.cancel(); p.dispose(); return false; }
+      if (!ok) { await s.cancel(); r.close(); p.dispose(); return false; }
       // keep this port: sound of success — attach line handler, switch to persistent reader
-      await s.cancel();
+      await s.cancel(); r.close();
       port = p; portName = name;
       _attach();
       return true;
@@ -201,13 +201,19 @@ class SerialService {
   }
   void _lost() {
     port = null;
+    try { reader?.close(); } catch (_) {}
+    reader = null;
     onDisconnected?.call();
   }
   void writeLine(String s) {
     port?.write(Uint8List.fromList(utf8.encode('$s\r\n')));
   }
   Future<void> close() async {
-    await sub?.cancel();
+    try { reader?.close(); } catch (_) {}
+    reader = null;
+    try { await sub?.cancel(); } catch (_) {}
+    sub = null;
+    try { port?.close(); } catch (_) {}
     try { port?.dispose(); } catch (_) {}
     port = null;
   }
