@@ -2,19 +2,19 @@
 
 ![Signale](assets/screenshot-1-signale.png)
 
-Mit IR Bridge lernst du Fernbedienungen über den Flipper und verwaltest sie am PC.
-Flipper vor die Fernbedienung halten, Taste drücken, Signal bekommt einen Namen und landet in der passenden Fernbedienung. Gespeichert wird nur am PC – auf dem Flipper landet nichts.
+**IR-Fernbedienungen lernen, ohne umständlich Tasten auf dem Flipper zu speichern.**
+Du hältst den Flipper vor die Fernbedienung, drückst eine Taste – das Signal landet per USB direkt in der PC-App. Dort gibst du ihm einen Namen, baust daraus deine Fernbedienungen zusammen und kannst es jederzeit wieder senden oder als `.ir`-Datei exportieren. Ganz ohne SD-Karten-Zwischenspeicher für die Signale.
 
-## Was die App kann
+## Features
 
-- Signale per USB direkt am PC entgegennehmen – ohne Umweg über den Flipper-Speicher
-- Protokoll, Adresse und Kommando werden erkannt (NEC, RCA, RC5 usw.); Unbekanntes wird als Rohdaten-Timing gespeichert
-- Signale benennen, in Fernbedienungen ablegen und dort hoch- oder runterschieben
-- Testsignal an den Flipper schicken und ausprobieren; ein PING lässt ihn vibrieren
-- Fernbedienungen anklicken und umbenennen, duplizieren, exportieren oder löschen (auch per Entf-Taste)
-- `.ir`-Dateien im Flipper-Format importieren und exportieren
-- Die PC-App findet den Flipper selbstständig und verbindet sich nach einem Neustart wieder
-- Dark Mode, für Linux und Windows gebaut
+- 📡 **Direkt lernen per USB** – Signal wird in Echtzeit an den PC geschickt, keine Ablage auf dem Flipper nötig
+- 🔍 **Automatische Erkennung** – Protokoll, Adresse und Kommando werden erkannt (z. B. NEC, RCA, RC5 …); unbekannte Signale werden als Roh-Timings übernommen
+- ✏️ **Benennen & organisieren** – Signal benennen (z. B. „Power“, „Vol+“), zu Fernbedienungen zusammenbauen und Signale hoch-/runterschieben
+- 📤 **Testsignal senden** – Signal per Knopfdruck über den Flipper abspielen (genau einmal) – ein PING lässt den Flipper sogar vibrieren
+- 🗂️ **Fernbedienungen verwalten** – Auswahl per Klick, umbenennen, duplizieren, exportieren, löschen (auch per Entf-Taste)
+- 💾 **Import & Export** – bestehende `.ir`-Dateien im offiziellen Flipper-Format importieren, eigene Fernbedienungen als `.ir` exportieren
+- 🔄 **Automatische Verbindung** – die PC-App findet den Flipper über USB und verbindet sich nach Neustarts selbstständig wieder
+- 🌙 **Oberfläche** – Flutter-App für Linux und Windows im Material-You-Stil (Dark Mode)
 
 ## Eindrücke
 
