@@ -16,14 +16,13 @@ Du hältst den Flipper vor die Fernbedienung, drückst eine Taste – das Signal
 - 🔄 **Automatische Verbindung** – die PC-App findet den Flipper über USB und verbindet sich nach Neustarts selbstständig wieder
 - 🌙 **Oberfläche** – Flutter-App für Linux und Windows im Material-You-Stil (Dark Mode), alles großzügig abgerundet
 
-<table>
-  <tr>
-    <td width="50%"><img src="assets/screenshot-2-fernbedienungen.png" alt="Fernbedienungen verwalten"></td>
-    <td width="50%"><img src="assets/screenshot-3-geraet.png" alt="Gerät und Verbindung"></td>
-  </tr>
-</table>
+## Eindrücke
 
-![Hilfe](assets/screenshot-4-hilfe.png)
+<div>
+  <img src="assets/screenshot-2-fernbedienungen.png" alt="Fernbedienungen verwalten" width="100%">
+  <img src="assets/screenshot-3-geraet.png" alt="Gerät und Verbindung" width="100%">
+  <img src="assets/screenshot-4-hilfe.png" alt="Hilfe" width="100%">
+</div>
 
 ## So funktioniert's
 
