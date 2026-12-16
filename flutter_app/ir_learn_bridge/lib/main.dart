@@ -573,21 +573,12 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 12),
             TextField(controller: nameCtrl, decoration: fieldDeco('Name')),
             const SizedBox(height: 12),
-            TextField(controller: remoteCtrl, decoration: fieldDeco('Fernbedienung (neu eintippen möglich)')),
+            TextField(controller: remoteCtrl, decoration: fieldDeco('Fernbedienung')),
             const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              for (final r in project.remotes.keys)
-                ActionChip(
-                  label: Text(r),
-                  onPressed: () => setState(() => remoteCtrl.text = r),
-                ),
-            ]),
             const SizedBox(height: 16),
             FilledButton.icon(onPressed: _saveSelected, icon: const Icon(Icons.check), label: const Text('Signal übernehmen')),
             const SizedBox(height: 8),
-            FilledButton.tonalIcon(onPressed: () => _sendSignal(selected), icon: const Icon(Icons.send), label: const Text('Signal senden (Test)')),
-            const SizedBox(height: 8),
-            FilledButton.tonalIcon(onPressed: () => _export(remoteCtrl.text.trim().isEmpty ? 'TV' : remoteCtrl.text.trim()), icon: const Icon(Icons.download), label: const Text('Als .ir exportieren')),
+            FilledButton.tonalIcon(onPressed: () => _sendSignal(selected), icon: const Icon(Icons.send), label: const Text('Testsignal senden')),
             const SizedBox(height: 8),
             Row(children: [
               Expanded(child: FilledButton.tonalIcon(
